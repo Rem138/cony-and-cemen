@@ -42,7 +42,15 @@ const deckVoicePlayer = new VoicePlayer(
   document.getElementById('deck-voice-play'),
   document.getElementById('deck-voice-label'),
   document.getElementById('deck-voice-wave'),
-  document.getElementById('deck-voice-time')
+  document.getElementById('deck-voice-time'),
+  {
+    onPlay: () => {
+      const v = polaroidMedia.querySelector('video');
+      if (v && !v.paused) v.pause();
+      sound.suspendForMedia();
+    },
+    onStop: () => sound.resumeAfterMedia(),
+  }
 );
 
 // World canvas
@@ -292,6 +300,13 @@ function renderDeckCard(animType = 'next') {
     vid.controls = true;
     vid.playsInline = true;
     vid.preload = 'metadata';
+    // Automatically pause background music while video plays, and resume after
+    vid.addEventListener('play', () => {
+      deckVoicePlayer.stop();
+      sound.suspendForMedia();
+    });
+    vid.addEventListener('pause', () => sound.resumeAfterMedia());
+    vid.addEventListener('ended', () => sound.resumeAfterMedia());
     // Automatically detect square Telegram circle videos!
     vid.addEventListener('loadedmetadata', () => {
       if (vid.videoWidth && vid.videoHeight && Math.abs(vid.videoWidth - vid.videoHeight) < 40) {
@@ -388,6 +403,7 @@ function closeModal(name) {
     deckVoicePlayer.stop();
     const v = polaroidMedia.querySelector('video');
     if (v) v.pause();
+    sound.resumeAfterMedia();
   } else if (name === 'lock') {
     clearInterval(countdownTimer);
   }

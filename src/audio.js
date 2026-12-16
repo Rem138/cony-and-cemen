@@ -15,6 +15,7 @@ export class SoundManager {
     this._synthTimer = null;
     this._synthStep = 0;
     this._onTrackChange = null;
+    this._suspendedByMedia = false;
   }
 
   onTrackChange(cb) {
@@ -50,6 +51,7 @@ export class SoundManager {
   }
 
   toggleMusic() {
+    this._suspendedByMedia = false;
     if (this.musicPlaying) {
       this.pauseMusic();
     } else {
@@ -58,6 +60,31 @@ export class SoundManager {
     }
     this._onTrackChange?.(this.getCurrentTrack(), this.musicPlaying);
     return this.musicPlaying;
+  }
+
+  suspendForMedia() {
+    if (this.musicPlaying) {
+      this._suspendedByMedia = true;
+      this.musicPlaying = false;
+      if (this.bgAudio) this.bgAudio.pause();
+      if (this._synthTimer) {
+        clearInterval(this._synthTimer);
+        this._synthTimer = null;
+      }
+      this._onTrackChange?.(this.getCurrentTrack(), this.musicPlaying);
+    }
+  }
+
+  resumeAfterMedia() {
+    if (!this._suspendedByMedia || !this.enabled) return;
+    this._suspendedByMedia = false;
+    this.musicPlaying = true;
+    if (this.bgAudio) {
+      this.bgAudio.play().catch(() => {});
+    } else {
+      this.playMusic();
+    }
+    this._onTrackChange?.(this.getCurrentTrack(), this.musicPlaying);
   }
 
   startMusic() {
@@ -83,14 +110,16 @@ export class SoundManager {
     const track = this.getCurrentTrack();
 
     if (track && track.url) {
-      this.bgAudio = new Audio(track.url);
-      this.bgAudio.loop = true;
-      this.bgAudio.volume = 0.4;
-      this.bgAudio.addEventListener('error', () => {
-        // If krit.mp3 hasn't been added yet, seamlessly play the built-in chill loop
-        this.bgAudio = null;
-        if (this.musicPlaying) this._startSynthFallback();
-      });
+      if (!this.bgAudio) {
+        this.bgAudio = new Audio(track.url);
+        this.bgAudio.loop = true;
+        this.bgAudio.volume = 0.18;
+        this.bgAudio.addEventListener('error', () => {
+          this.bgAudio = null;
+          if (this.musicPlaying) this._startSynthFallback();
+        });
+      }
+      this.bgAudio.volume = 0.18;
       this.bgAudio.play().catch(() => {
         this._startSynthFallback();
       });
@@ -103,7 +132,6 @@ export class SoundManager {
     this.musicPlaying = false;
     if (this.bgAudio) {
       this.bgAudio.pause();
-      this.bgAudio = null;
     }
     if (this._synthTimer) {
       clearInterval(this._synthTimer);
@@ -153,12 +181,13 @@ export class SoundManager {
 }
 
 export class VoicePlayer {
-  constructor(barEl, playBtn, labelEl, waveEl, timeEl) {
+  constructor(barEl, playBtn, labelEl, waveEl, timeEl, hooks = {}) {
     this.barEl = barEl;
     this.playBtn = playBtn;
     this.labelEl = labelEl;
     this.waveEl = waveEl;
     this.timeEl = timeEl;
+    this.hooks = hooks;
     this.audio = null;
     this.isPlaying = false;
     this.bars = [];
@@ -232,10 +261,12 @@ export class VoicePlayer {
     if (!this.audio) return;
     this.isPlaying = true;
     this.playBtn.textContent = '❚❚';
+    this.hooks.onPlay?.();
     this.audio.play().catch(() => this.stop());
   }
 
   stop() {
+    const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     this.playBtn.textContent = '▶';
     if (this.audio) {
@@ -243,5 +274,6 @@ export class VoicePlayer {
       this.audio.currentTime = 0;
     }
     this._paintProgress(0);
+    if (wasPlaying) this.hooks.onStop?.();
   }
 }
